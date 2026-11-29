@@ -326,6 +326,58 @@
                             </thead>
                             <tbody id="results-table-body" class="divide-y">
                                 <!-- Results injected via JS -->
+                          <!-- మీ పాత HTML కోడ్ ఇక్కడ పైన ఉంటుంది -->
+
+    <!-- ఈ కింది జావాస్క్రిప్ట్ కోడ్‌ను యాడ్ చేయండి -->
+    <script>
+        function switchView(viewId) {
+            // మీ వెబ్‌సైట్‌లోని అన్ని ప్రధాన పేజీల IDల జాబితా
+            const allViews = [
+                'portal-selector',
+                'student-login',
+                'active-exam-ui',
+                'student-review-ui',
+                'admin-login',
+                'admin-dashboard'
+            ];
+
+            // ముందుగా అన్ని పేజీలను దాచేయాలి (hidden క్లాస్ యాడ్ చేయడం ద్వారా)
+            allViews.forEach(function(id) {
+                const element = document.getElementById(id);
+                if (element) {
+                    element.classList.add('hidden');
+                }
+            });
+
+            // ఇప్పుడు మీరు అడిగిన (క్లిక్ చేసిన) పేజీని మాత్రమే చూపించాలి
+            const targetView = document.getElementById(viewId);
+            if (targetView) {
+                targetView.classList.remove('hidden');
+            } else {
+                console.error("View not found: " + viewId);
+            }
+        }
+        
+        // మీరు కోడ్‌లో వాడుతున్న ఇతర ఫంక్షన్స్ కోసం కూడా ఖాళీ డమ్మీ ఫంక్షన్స్ ఇస్తున్నాను 
+        // (ఎర్రర్స్ రాకుండా ఉండటానికి, వీటికి మీరు లాజిక్ రాసుకోవాలి)
+        function closeAlert() {
+            document.getElementById('alert-modal').classList.add('hidden');
+        }
+        
+        function handleStudentLogin(event) {
+            event.preventDefault(); // ఫామ్ సబ్మిట్ అయినప్పుడు పేజీ రీఫ్రెష్ కాకుండా ఆపుతుంది
+            switchView('active-exam-ui');
+        }
+        
+        function handleAdminLogin(event) {
+            event.preventDefault();
+            switchView('admin-dashboard');
+        }
+        
+        // మిగతా ఫంక్షన్స్ (toggleGrid, navigateQuestion etc.) కూడా ఇక్కడే రాసుకోవాలి.
+    </script>
+</body>
+</html>
                             </tbody>
                         </table>
                         <div id="no-r
