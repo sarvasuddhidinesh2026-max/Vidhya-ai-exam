@@ -1,26 +1,93 @@
 <!DOCTYPE html>
-<html lang="te">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Panel - Vidhya Exam</title>
+    <title>Vidhya Exam - Portal</title>
     <style>
-        body { font-family: Arial, sans-serif; text-align: center; margin-top: 50px; }
-        button { padding: 10px 20px; font-size: 16px; cursor: pointer; background-color: #007bff; color: white; border: none; border-radius: 5px; }
-        #displayCode { font-size: 32px; font-weight: bold; margin-top: 20px; color: #28a745; }
+        body { 
+            font-family: Arial, sans-serif; 
+            background-color: #f4f7f6; 
+            margin: 0; 
+            padding: 20px; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+        }
+        .container { 
+            background: white; 
+            padding: 30px; 
+            border-radius: 10px; 
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1); 
+            width: 100%; 
+            max-width: 400px; 
+            text-align: center; 
+            margin-bottom: 30px;
+        }
+        h2 { color: #333; margin-bottom: 10px; }
+        p { color: #666; font-size: 14px; margin-bottom: 20px; }
+        input { 
+            padding: 12px; 
+            font-size: 16px; 
+            width: 90%; 
+            margin-bottom: 15px; 
+            text-align: center; 
+            border: 1px solid #ccc; 
+            border-radius: 5px; 
+            text-transform: uppercase;
+        }
+        button { 
+            padding: 12px 20px; 
+            font-size: 16px; 
+            cursor: pointer; 
+            border: none; 
+            border-radius: 5px; 
+            color: white; 
+            width: 100%;
+            font-weight: bold;
+        }
+        .btn-admin { background-color: #0056b3; }
+        .btn-admin:hover { background-color: #004494; }
+        .btn-student { background-color: #28a745; }
+        .btn-student:hover { background-color: #218838; }
+        .code-display { font-size: 26px; font-weight: bold; margin-top: 20px; color: #0056b3; letter-spacing: 1px; }
+        .message { margin-top: 15px; font-weight: bold; font-size: 14px; }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .divider { 
+            width: 100%; 
+            max-width: 400px; 
+            border-bottom: 2px dashed #ccc; 
+            margin-bottom: 30px; 
+        }
     </style>
 </head>
 <body>
 
-    <h2>అడ్మిన్ ప్యానెల్</h2>
-    <p>స్టూడెంట్స్ లాగిన్ అవ్వడానికి కోడ్ జనరేట్ చేయండి:</p>
-    <button id="generateBtn">కోడ్ జనరేట్ చేయి</button>
-    <div id="displayCode"></div>
+    <!-- Admin Panel -->
+    <div class="container">
+        <h2>Admin Panel</h2>
+        <p>Generate a secure session code for students.</p>
+        <button class="btn-admin" id="generateBtn">Generate Code</button>
+        <div class="code-display" id="displayCode"></div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Student Portal -->
+    <div class="container">
+        <h2>Student Portal</h2>
+        <p>Enter the session code provided by your admin.</p>
+        <input type="text" id="studentCode" placeholder="e.g., VID-123456" maxlength="10">
+        <button class="btn-student" id="loginBtn">Start Exam</button>
+        <div class="message" id="message"></div>
+    </div>
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-        import { getFirestore, collection, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
+        // Firebase Configuration
         const firebaseConfig = {
             apiKey: "AIzaSyAyWQEoSlo_JqJhuMPxDlRxmtPHcndRLJc",
             authDomain: "vidhya-exam.firebaseapp.com",
@@ -34,9 +101,15 @@
         const app = initializeApp(firebaseConfig);
         const db = getFirestore(app);
 
+        // Admin: Generate Code Logic
         document.getElementById("generateBtn").addEventListener("click", async () => {
-            const loginCode = Math.floor(100000 + Math.random() * 900000).toString(); 
-            document.getElementById("displayCode").innerText = "జనరేట్ అవుతోంది...";
+            const display = document.getElementById("displayCode");
+            display.innerText = "Generating...";
+            display.className = "code-display";
+
+            // Generating code with "VID-" prefix
+            const randomNum = Math.floor(100000 + Math.random() * 900000); 
+            const loginCode = "VID-" + randomNum; 
             
             try {
                 await addDoc(collection(db, "session_codes"), {
@@ -44,11 +117,48 @@
                     createdAt: new Date(),
                     isActive: true
                 });
-                document.getElementById("displayCode").innerText = loginCode;
-                console.log("కోడ్ డేటాబేస్ లో సేవ్ చేయబడింది.");
-            } catch (e) {
-                console.error("ఎర్రర్:", e);
-                document.getElementById("displayCode").innerText = "ఎర్రర్! మళ్ళీ ప్రయత్నించండి.";
+                display.innerText = loginCode;
+            } catch (error) {
+                console.error("Error adding document: ", error);
+                display.innerText = "Error. Try again.";
+                display.classList.add("error");
+            }
+        });
+
+        // Student: Verify Code Logic
+        document.getElementById("loginBtn").addEventListener("click", async () => {
+            const enteredCode = document.getElementById("studentCode").value.trim().toUpperCase();
+            const msgDiv = document.getElementById("message");
+            
+            if (enteredCode === "") {
+                msgDiv.className = "message error";
+                msgDiv.innerText = "Please enter a valid code.";
+                return;
+            }
+
+            msgDiv.className = "message";
+            msgDiv.innerText = "Verifying code...";
+            msgDiv.style.color = "#0056b3";
+
+            try {
+                const codesRef = collection(db, "session_codes");
+                const q = query(codesRef, where("code", "==", enteredCode), where("isActive", "==", true));
+                const querySnapshot = await getDocs(q);
+
+                if (!querySnapshot.empty) {
+                    msgDiv.className = "message success";
+                    msgDiv.innerText = "Login successful! Redirecting...";
+                    
+                    // TODO: Add your redirect URL here
+                    // window.location.href = "exam.html"; 
+                } else {
+                    msgDiv.className = "message error";
+                    msgDiv.innerText = "Invalid or expired code.";
+                }
+            } catch (error) {
+                console.error("Error verifying code: ", error);
+                msgDiv.className = "message error";
+                msgDiv.innerText = "Server error. Please try again.";
             }
         });
     </script>
