@@ -328,4 +328,228 @@
             localStorage.setItem('vidhya_gemini_key', e.target.value.trim());
         });
 
-        window.handleAdminLogi
+        window.handleAdminLogin = function(e) {
+            e.preventDefault();
+            var phone = document.getElementById('admin-phone').value;
+            var pin = document.getElementById('admin-pin').value;
+            
+            showLoader("Logging in...");
+            setTimeout(function() {
+                var adminPath = 'admin_' + phone;
+                var existingAdmin = MOCK_DB.getDoc(adminPath);
+                
+                if(existingAdmin.exists() && existingAdmin.data().pin !== pin) {
+                    hideLoader(); showAlert("Error", "Incorrect PIN.", true); return;
+                }
+                if(!existingAdmin.exists()) { MOCK_DB.setDoc(adminPath, { phone: phone, pin: pin }); }
+                
+                currentAdmin = { phone: phone, pin: pin };
+                hideLoader(); switchView('admin-dashboard'); window.switchAdminTab('my-exams');
+            }, 500);
+        };
+
+        window.adminLogout = function() {
+            currentAdmin = null; document.getElementById('admin-phone').value = ''; document.getElementById('admin-pin').value = '';
+            switchView('admin-login');
+        };
+
+        window.switchAdminTab = function(tabId) {
+            document.getElementById('content-my-exams').classList.add('hidden');
+            document.getElementById('content-create-exam').classList.add('hidden');
+            document.getElementById('tab-my-exams').classList.replace('border-blue-400', 'border-transparent');
+            document.getElementById('tab-my-exams').classList.replace('text-white', 'text-gray-400');
+            document.getElementById('tab-create-exam').classList.replace('border-blue-400', 'border-transparent');
+            document.getElementById('tab-create-exam').classList.replace('text-white', 'text-gray-400');
+
+            document.getElementById('content-' + tabId).classList.remove('hidden');
+            document.getElementById('tab-' + tabId).classList.replace('border-transparent', 'border-blue-400');
+            document.getElementById('tab-' + tabId).classList.replace('text-gray-400', 'text-white');
+
+            if(tabId === 'create-exam') { window.generateNewCode(); }
+            else { window.loadAdminExams(); }
+        };
+
+        window.generateNewCode = function() {
+            var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', code = '';
+            for(var i=0; i<4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+            document.getElementById('new-exam-code-display').innerText = 'VID-' + code;
+        };
+
+        window.handleFileSelect = async function(e) {
+            var file = e.target.files[0];
+            if(!file) return;
+            document.getElementById('file-name-display').innerText = 'File: ' + file.name;
+            document.getElementById('file-name-display').classList.remove('hidden');
+            
+            showLoader("Reading PDF Document...");
+            try {
+                var arrayBuffer = await file.arrayBuffer();
+                var pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+                var fullText = "";
+                for (var i = 1; i <= pdf.numPages; i++) {
+                    var page = await pdf.getPage(i);
+                    var textContent = await page.getTextContent();
+                    fullText += textContent.items.map(function(item){ return item.str; }).join(" ") + "\n";
+                }
+                pendingPDFText = fullText;
+                hideLoader(); showAlert("Success", "PDF Read Successfully! Ready to generate.");
+            } catch (err) {
+                hideLoader(); showAlert("Error", "Failed to read PDF.", true);
+            }
+        };
+
+        window.handleCreateExam = async function(e) {
+            e.preventDefault();
+            var title = document.getElementById('ce-title').value;
+            var duration = parseInt(document.getElementById('ce-duration').value);
+            var code = document.getElementById('new-exam-code-display').innerText;
+            var apiKey = localStorage.getItem('vidhya_gemini_key');
+
+            if(!pendingPDFText) { showAlert("Error", "Please upload a PDF.", true); return; }
+            if(!apiKey) { showAlert("Error", "Please enter Gemini API Key.", true); return; }
+
+            showLoader("AI is generating exam...");
+            try {
+                var prompt = "Analyze this exam paper text. Extract multiple-choice questions. Format strictly as JSON array of objects: keys 'q', 'options' (array of 4), 'ans' (index 0-3), 'concept'. Text: " + pendingPDFText.substring(0, 4000);
+                
+                var response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + apiKey, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+
+                var data = await response.json();
+                if (data.error) throw new Error(data.error.message);
+                
+                var rawText = data.candidates[0].content.parts[0].text.replace(/```json/g, '').replace(/```/g, '').trim();
+                var generatedQuestions = JSON.parse(rawText);
+
+                await MOCK_DB.setDoc('exam_' + code, { code: code, title: title, duration: duration, adminPhone: currentAdmin.phone, createdAt: Date.now(), publishResults: false, questions: generatedQuestions });
+                
+                hideLoader(); showAlert("Success!", "Exam Created! Code: " + code);
+                document.getElementById('ce-title').value = ''; pendingPDFText = "";
+                window.switchAdminTab('my-exams');
+            } catch(err) {
+                hideLoader(); showAlert("Error", err.message, true);
+            }
+        };
+
+        window.loadAdminExams = function() {
+            if(!currentAdmin) return;
+            var exams = MOCK_DB.getExamsByAdmin(currentAdmin.phone).sort(function(a,b){ return b.createdAt - a.createdAt; });
+            var listEl = document.getElementById('exams-list');
+            listEl.innerHTML = '';
+            if(exams.length === 0) { listEl.innerHTML = '<div class="text-gray-500">No exams yet.</div>'; return; }
+
+            exams.forEach(function(ex) {
+                listEl.innerHTML += '<div class="bg-white p-4 rounded-lg border shadow-sm"><div class="flex justify-between mb-2"><h3 class="font-bold">' + ex.title + '</h3><span class="bg-blue-100 text-blue-800 px-2 rounded text-sm">' + ex.code + '</span></div><button onclick="viewResults(\'' + ex.code + '\')" class="w-full bg-gray-800 text-white py-2 rounded mt-2 text-sm">View Results</button></div>';
+            });
+        };
+
+        var viewingExamCode = null;
+        window.viewResults = function(code) {
+            viewingExamCode = code;
+            var exam = MOCK_DB.getDoc('exam_' + code).data();
+            var results = MOCK_DB.getResultsByExam(code).sort(function(a,b){ return b.score - a.score; });
+            
+            document.getElementById('res-exam-title').innerText = exam.title;
+            document.getElementById('results-view').classList.remove('hidden');
+            document.getElementById('btn-toggle-publish').innerText = exam.publishResults ? "Hide Answers" : "Publish Answers";
+            
+            var tbody = document.getElementById('results-table-body');
+            tbody.innerHTML = '';
+            results.forEach(function(r, idx) {
+                tbody.innerHTML += '<tr><td class="p-2">' + (idx+1) + '</td><td class="p-2">' + r.roll + '</td><td class="p-2">' + r.name + '</td><td class="p-2 font-bold">' + r.score + '</td></tr>';
+            });
+        };
+
+        window.closeResultsView = function() { document.getElementById('results-view').classList.add('hidden'); };
+        window.togglePublishResults = function() {
+            var exam = MOCK_DB.getDoc('exam_' + viewingExamCode).data();
+            exam.publishResults = !exam.publishResults;
+            MOCK_DB.setDoc('exam_' + viewingExamCode, exam);
+            window.viewResults(viewingExamCode);
+        };
+
+        // 5. STUDENT FUNCTIONS
+        window.handleStudentLogin = function(e) {
+            e.preventDefault();
+            var code = document.getElementById('stu-exam-code').value.toUpperCase().trim();
+            var examDoc = MOCK_DB.getDoc('exam_' + code);
+            if(!examDoc.exists()) { showAlert("Error", "Invalid Code", true); return; }
+            
+            var roll = document.getElementById('stu-roll').value;
+            var resultDoc = MOCK_DB.getDoc('result_' + code + '_' + roll);
+            if(resultDoc.exists()) {
+                if(examDoc.data().publishResults) window.showStudentReview(examDoc.data(), resultDoc.data());
+                else showAlert("Info", "Already submitted. Awaiting admin approval.");
+                return;
+            }
+
+            currentExam = examDoc.data();
+            currentStudent = { name: document.getElementById('stu-name').value, roll: roll, code: code };
+            examQuestions = currentExam.questions;
+            studentAnswers = {}; currentQIndex = 0;
+            
+            timeRemaining = currentExam.duration * 60;
+            switchView('active-exam-ui'); document.body.classList.add('exam-active');
+            window.renderQuestion();
+            timerInterval = setInterval(function() {
+                timeRemaining--;
+                var m = Math.floor(timeRemaining / 60).toString().padStart(2, '0');
+                var s = (timeRemaining % 60).toString().padStart(2, '0');
+                document.getElementById('timer-display').innerText = m + ':' + s;
+                if(timeRemaining <= 0) window.autoSubmitExam();
+            }, 1000);
+        };
+
+        window.renderQuestion = function() {
+            var q = examQuestions[currentQIndex];
+            document.getElementById('question-text').innerText = q.q;
+            document.getElementById('current-q-num').innerText = currentQIndex + 1;
+            document.getElementById('total-q-num').innerText = examQuestions.length;
+            
+            var opts = '';
+            q.options.forEach(function(opt, i) {
+                var sel = studentAnswers[currentQIndex] === i ? 'bg-blue-100 border-blue-500' : 'border-gray-200';
+                opts += '<div onclick="studentAnswers[' + currentQIndex + ']=' + i + '; renderQuestion()" class="p-3 border-2 rounded-lg cursor-pointer ' + sel + '">' + opt + '</div>';
+            });
+            document.getElementById('options-container').innerHTML = opts;
+            
+            document.getElementById('btn-submit-exam').classList.toggle('hidden', currentQIndex !== examQuestions.length - 1);
+            document.getElementById('btn-next').classList.toggle('hidden', currentQIndex === examQuestions.length - 1);
+        };
+
+        window.navigateQuestion = function(dir) {
+            if(dir === 'next' && currentQIndex < examQuestions.length - 1) currentQIndex++;
+            if(dir === 'prev' && currentQIndex > 0) currentQIndex--;
+            window.renderQuestion();
+        };
+
+        window.executeFinalSubmit = function() { window.closeConfirmModal(); window.autoSubmitExam(); };
+
+        window.autoSubmitExam = function() {
+            clearInterval(timerInterval);
+            var score = 0;
+            examQuestions.forEach(function(q, i) { if(studentAnswers[i] === q.ans) score++; });
+            MOCK_DB.setDoc('result_' + currentExam.code + '_' + currentStudent.roll, { score: score, answers: studentAnswers, roll: currentStudent.roll, name: currentStudent.name });
+            document.body.classList.remove('exam-active');
+            showAlert("Submitted", "Exam completed successfully!");
+            setTimeout(function() { switchView('portal-selector'); }, 2000);
+        };
+
+        window.showStudentReview = function(exam, result) {
+            switchView('student-review-ui');
+            document.getElementById('review-score').innerText = result.score;
+            document.getElementById('review-total').innerText = exam.questions.length;
+            
+            var html = '';
+            exam.questions.forEach(function(q, i) {
+                var isCorr = result.answers[i] === q.ans;
+                var color = isCorr ? 'green' : 'red';
+                html += '<div class="p-4 border border-' + color + '-300 bg-' + color + '-50 mb-4 rounded"><p class="font-bold">Q: ' + q.q + '</p><p class="text-green-700">Correct: ' + q.options[q.ans] + '</p></div>';
+            });
+            document.getElementById('review-questions-container').innerHTML = html;
+        };
+    </script>
+</body>
+</html>
